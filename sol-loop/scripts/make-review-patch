@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# make-review-patch: write one binary patch from <base> to the working tree,
+# including local commits, staged, unstaged, and untracked (non-ignored) files,
+# without touching the real index. Reviewers apply it with
+#   git checkout --detach <base> && git apply --index <patch>
+#
+#   make-review-patch <base-sha> <output.patch> [-- <path>...]
+set -euo pipefail
+
+if [ $# -lt 2 ]; then
+  echo "usage: make-review-patch <base-sha> <output.patch> [-- <path>...]" >&2
+  exit 2
+fi
+base=$1
+out=$2
+shift 2
+[ "${1:-}" = "--" ] && shift
+[ $# -eq 0 ] && set -- .
+
+git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "make-review-patch: unknown base $base" >&2; exit 2; }
+git_dir=$(git rev-parse --git-dir)
+index=$(mktemp)
+trap 'rm -f "$index"' EXIT
+cp "$git_dir/index" "$index"
+GIT_INDEX_FILE="$index" git add -A -- "$@"
+GIT_INDEX_FILE="$index" git diff --cached --binary "$base" -- "$@" >"$out"
+echo "base $(git rev-parse "$base")"
+echo "patch $out"
+git apply --stat "$out" | tail -1
